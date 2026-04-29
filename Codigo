@@ -1,0 +1,240 @@
+import tkinter as tk
+from tkinter import messagebox, scrolledtext
+from tabulate import tabulate
+
+# Definición de cuentas contables
+ACTIVOS_CORRIENTES = {"10", "11", "12", "13", "14", "16", "17", "18", "20", "21", "22", "23", "24", "25", "26", "27", "28"}
+ACTIVOS_NO_CORRIENTES = {"30", "31", "32", "33", "34", "35", "36", "37", "38", "39"}
+PASIVOS = {"40", "41", "42", "43", "44", "45", "46", "47", "48", "49"}
+PATRIMONIO = {"50", "51", "52", "56", "57", "58"}
+
+def clasificar_cuenta(nombre):
+    codigo = nombre.split()[0]
+    if codigo in ACTIVOS_CORRIENTES:
+        return "Activo Corriente"
+    elif codigo in ACTIVOS_NO_CORRIENTES:
+        return "Activo No Corriente"
+    elif codigo in PASIVOS:
+        return "Pasivo"
+    elif codigo in PATRIMONIO:
+        return "Patrimonio"
+    else:
+        return "Resultado"
+
+def crear_cuenta(nombre):
+    return {"nombre": nombre, "debe": 0, "haber": 0, "tipo": clasificar_cuenta(nombre)}
+
+def saldo(cuenta):
+    return cuenta["debe"] - cuenta["haber"]
+
+def obtener_cuenta_por_numero(mayor, numero_cuenta):
+    for nombre_cuenta, cuenta in mayor["cuentas"].items():
+        if nombre_cuenta.split()[0] == numero_cuenta:
+            return cuenta
+    return None
+
+def mostrar_diarios(libro_diario):
+    out = ["\n--- 1. Libro Diario ---"]
+    tabla = []
+    for asiento in libro_diario["asientos"]:
+        fecha = asiento["fecha"]
+        for cuenta, monto, tipo in asiento["transacciones"]:
+            partes = cuenta["nombre"].split(" ", 1)
+            num = partes[0]
+            desc = partes[1] if len(partes) > 1 else ""
+            debe = monto if tipo == "Debe" else 0
+            haber = monto if tipo == "Haber" else 0
+            tabla.append([fecha, num, desc, debe, haber])
+    out.append(tabulate(tabla, headers=["Fecha", "Cuenta", "Desc. Cuenta", "Debe", "Haber"], tablefmt="pretty"))
+    return "\n".join(out)
+
+def mostrar_mayor(mayor):
+    out = ["\n--- 2. Mayor de Cuentas ---"]
+    tabla = []
+    for cuenta in mayor["cuentas"].values():
+        partes = cuenta["nombre"].split(" ", 1)
+        num = partes[0]
+        desc = partes[1] if len(partes) > 1 else ""
+        tabla.append([num, desc, cuenta["debe"], cuenta["haber"]])
+    out.append(tabulate(tabla, headers=["Cuenta", "Desc. Cuenta", "Debe Acum.", "Haber Acum."], tablefmt="pretty"))
+    return "\n".join(out)
+
+def balance_comprobacion(mayor):
+    out = ["\n--- 3. Balance de Comprobación ---"]
+    tabla = []
+    total_debe = 0
+    total_haber = 0
+    for cuenta in mayor["cuentas"].values():
+        partes = cuenta["nombre"].split(" ", 1)
+        num = partes[0]
+        desc = partes[1] if len(partes) > 1 else ""
+        debe = cuenta["debe"]
+        haber = cuenta["haber"]
+        total_debe += debe
+        total_haber += haber
+        tabla.append([num, desc, debe, haber])
+    
+    tabla.append(["TOTAL", "", total_debe, total_haber])
+    out.append(tabulate(tabla, headers=["Cuenta", "Desc. Cuenta", "Suma Debe", "Suma Haber"], tablefmt="pretty"))
+    return "\n".join(out)
+
+def estado_financiero(mayor):
+    out = ["\n--- 4. Estado de Situación Financiera ---"]
+    
+    # Cálculo de la utilidad considerando depreciación
+    ventas = obtener_cuenta_por_numero(mayor, "70")["haber"] if obtener_cuenta_por_numero(mayor, "70") else 0
+    costo_ventas = obtener_cuenta_por_numero(mayor, "69")["debe"] if obtener_cuenta_por_numero(mayor, "69") else 0
+    g_planilla = obtener_cuenta_por_numero(mayor, "62")["debe"] if obtener_cuenta_por_numero(mayor, "62") else 0
+    g_servicios = obtener_cuenta_por_numero(mayor, "63")["debe"] if obtener_cuenta_por_numero(mayor, "63") else 0
+    g_financieros = obtener_cuenta_por_numero(mayor, "67")["debe"] if obtener_cuenta_por_numero(mayor, "67") else 0
+    g_depreciacion = obtener_cuenta_por_numero(mayor, "68")["debe"] if obtener_cuenta_por_numero(mayor, "68") else 0
+    
+    utilidad = ventas - costo_ventas - g_planilla - g_servicios - g_financieros - g_depreciacion
+    
+    # Actualizar la utilidad en el patrimonio
+    if "Resultado del Ejercicio" not in mayor["cuentas"]:
+        mayor["cuentas"]["Resultado del Ejercicio"] = {"nombre": "59 Resultado del Ejercicio", "debe": 0, "haber": 0, "tipo": "Patrimonio"}
+    mayor["cuentas"]["Resultado del Ejercicio"]["haber"] = utilidad
+
+    act_corr = [v for v in mayor["cuentas"].values() if v["tipo"] == "Activo Corriente"]
+    act_no_corr = [v for v in mayor["cuentas"].values() if v["tipo"] == "Activo No Corriente"]
+    pasivos = [v for v in mayor["cuentas"].values() if v["tipo"] == "Pasivo"]
+    patrimonio = [v for v in mayor["cuentas"].values() if v["tipo"] == "Patrimonio"]
+
+    out.append("ACTIVO")
+    for c in act_corr: out.append(f"  {c['nombre']:<30} S/ {saldo(c):,.2f}")
+    t_act_corr = sum(saldo(c) for c in act_corr)
+    out.append(f"  Total Activo Corriente: S/ {t_act_corr:,.2f}\n")
+
+    for c in act_no_corr: out.append(f"  {c['nombre']:<30} S/ {saldo(c):,.2f}")
+    t_act_no_corr = sum(saldo(c) for c in act_no_corr)
+    out.append(f"  Total Activo No Corriente: S/ {t_act_no_corr:,.2f}\n")
+    
+    total_activo = t_act_corr + t_act_no_corr
+    out.append(f"TOTAL ACTIVO: S/ {total_activo:,.2f}\n")
+
+    out.append("PASIVO Y PATRIMONIO")
+    for c in pasivos: out.append(f"  {c['nombre']:<30} S/ {-saldo(c):,.2f}")
+    t_pasivo = sum(-saldo(c) for c in pasivos)
+    
+    for c in patrimonio: out.append(f"  {c['nombre']:<30} S/ {-saldo(c):,.2f}")
+    t_patrimonio = sum(-saldo(c) for c in patrimonio)
+    
+    out.append(f"TOTAL PASIVO + PATRIMONIO: S/ {t_pasivo + t_patrimonio:,.2f}")
+    return "\n".join(out)
+
+def mostrar_estado_resultados(mayor):
+    out = ["\n--- 5. Estado de Resultados ---"]
+    
+    v = obtener_cuenta_por_numero(mayor, "70")["haber"] if obtener_cuenta_por_numero(mayor, "70") else 0
+    cv = obtener_cuenta_por_numero(mayor, "69")["debe"] if obtener_cuenta_por_numero(mayor, "69") else 0
+    gp = obtener_cuenta_por_numero(mayor, "62")["debe"] if obtener_cuenta_por_numero(mayor, "62") else 0
+    gs = obtener_cuenta_por_numero(mayor, "63")["debe"] if obtener_cuenta_por_numero(mayor, "63") else 0
+    gd = obtener_cuenta_por_numero(mayor, "68")["debe"] if obtener_cuenta_por_numero(mayor, "68") else 0
+    gf = obtener_cuenta_por_numero(mayor, "67")["debe"] if obtener_cuenta_por_numero(mayor, "67") else 0
+
+    u_bruta = v - cv
+    u_operativa = u_bruta - gp - gs - gd
+    u_neta = u_operativa - gf
+
+    tabla = [
+        ["Ventas", "", f"{v:,.2f}"],
+        ["Costo de Ventas", "(-)", f"{cv:,.2f}"],
+        ["UTILIDAD BRUTA", "", f"{u_bruta:,.2f}"],
+        ["Gastos de Planilla", "(-)", f"{gp:,.2f}"],
+        ["Gastos de Servicios", "(-)", f"{gs:,.2f}"],
+        ["Gastos de Depreciación", "(-)", f"{gd:,.2f}"],
+        ["UTILIDAD OPERATIVA", "", f"{u_operativa:,.2f}"],
+        ["Gastos Financieros", "(-)", f"{gf:,.2f}"],
+        ["UTILIDAD NETA", "", f"{u_neta:,.2f}"]
+    ]
+    out.append(tabulate(tabla, headers=["Concepto", "", "Monto"], tablefmt="pretty"))
+    return "\n".join(out)
+
+def agregar_asiento():
+    try:
+        f = entry_fecha.get()
+        d = entry_descripcion.get()
+        c_n = entry_cuenta.get()
+        t = tipo_var.get()
+        m = float(entry_monto.get())
+        
+        if c_n not in mayor["cuentas"]: 
+            mayor["cuentas"][c_n] = crear_cuenta(c_n)
+        cuenta = mayor["cuentas"][c_n]
+        
+        if t == "Debe": 
+            cuenta["debe"] += m
+        else: 
+            cuenta["haber"] += m
+            
+        libro_diario["asientos"].append({"fecha": f, "descripcion": d, "transacciones": [(cuenta, m, t)]})
+        entry_cuenta.delete(0, tk.END)
+        entry_monto.delete(0, tk.END)
+        messagebox.showinfo("Éxito", "Asiento agregado correctamente ✔️")
+    except ValueError: 
+        messagebox.showerror("Error", "Por favor ingresa un monto numérico válido ❌")
+
+def generar_reportes():
+    # Aquí unimos los 5 reportes
+    res = "\n\n".join([
+        mostrar_diarios(libro_diario), 
+        mostrar_mayor(mayor),
+        balance_comprobacion(mayor),
+        estado_financiero(mayor), 
+        mostrar_estado_resultados(mayor)
+    ])
+    
+    vent = tk.Toplevel()
+    vent.title("📊 Reportes Contables Completos")
+    vent.geometry("900x700")
+    vent.configure(bg="#2C3E50") 
+    
+    txt = scrolledtext.ScrolledText(vent, width=100, height=30, font=("Courier", 10), bg="#ECF0F1", fg="#2C3E50")
+    txt.pack(padx=20, pady=20, fill=tk.BOTH, expand=True)
+    txt.insert(tk.INSERT, res)
+    txt.configure(state='disabled')
+
+def iniciar_interfaz():
+    global entry_fecha, entry_descripcion, entry_cuenta, entry_monto, tipo_var
+    root = tk.Tk()
+    root.title("💼 Sistema Contable")
+    root.geometry("420x380")
+    root.configure(bg="#F0F4F8") 
+
+    fuente_labels = ("Helvetica", 10, "bold")
+    fuente_entries = ("Helvetica", 10)
+
+    frame = tk.Frame(root, bg="#F0F4F8")
+    frame.pack(pady=20)
+
+    fields = [
+        ("Fecha:", "entry_fecha"), 
+        ("Descripción:", "entry_descripcion"), 
+        ("Cuenta (Ej: 10 Efectivo):", "entry_cuenta"), 
+        ("Monto:", "entry_monto")
+    ]
+    
+    for i, (label, var_name) in enumerate(fields):
+        tk.Label(frame, text=label, bg="#F0F4F8", fg="#2C3E50", font=fuente_labels).grid(row=i, column=0, sticky="e", padx=10, pady=10)
+        globals()[var_name] = tk.Entry(frame, font=fuente_entries, relief="solid", bd=1, width=25)
+        globals()[var_name].grid(row=i, column=1, padx=10, pady=10)
+
+    tipo_var = tk.StringVar(value="Debe")
+    marco_radio = tk.Frame(frame, bg="#F0F4F8")
+    marco_radio.grid(row=4, column=0, columnspan=2, pady=5)
+    
+    tk.Radiobutton(marco_radio, text="Debe", variable=tipo_var, value="Debe", bg="#F0F4F8", font=fuente_labels, activebackground="#F0F4F8", cursor="hand2").pack(side=tk.LEFT, padx=15)
+    tk.Radiobutton(marco_radio, text="Haber", variable=tipo_var, value="Haber", bg="#F0F4F8", font=fuente_labels, activebackground="#F0F4F8", cursor="hand2").pack(side=tk.LEFT, padx=15)
+
+    btn_agregar = tk.Button(root, text="➕ Agregar Asiento", command=agregar_asiento, bg="#27AE60", fg="white", font=("Helvetica", 11, "bold"), relief="flat", cursor="hand2", padx=20, pady=8)
+    btn_agregar.pack(pady=5)
+
+    btn_reportes = tk.Button(root, text="📊 Generar Reportes", command=generar_reportes, bg="#2980B9", fg="white", font=("Helvetica", 11, "bold"), relief="flat", cursor="hand2", padx=20, pady=8)
+    btn_reportes.pack(pady=5)
+
+    root.mainloop()
+
+# Inicialización
+libro_diario, mayor = {"asientos": []}, {"cuentas": {}}
+iniciar_interfaz()
